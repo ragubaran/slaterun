@@ -44,7 +44,7 @@ cargo install --path .
 
 ## Known Limitations & Operational Notes
 
-- **Binary network policy (`net: deny | allow`):** Outbound network access in the OS sandbox is currently all-or-nothing per agent (`deny` by default). Per-domain allowlisting via a loopback egress proxy is planned for v2.
+- **Network policy (`net: deny | allow | proxy`):** default `deny`. `proxy` allows only the hosts in `sandbox.net_allow`. On Linux it restricts the port, not the destination address, and needs kernel 6.7 or newer.
 - **Platform support:** Linux (kernel 5.13+ for Landlock) and macOS; Windows via WSL2.
 - **Crash-window side effects on `resume`:** If the process is killed (`SIGKILL` / power loss) *after* an external tool executes a side effect but *before* SQLite commits the event, `slaterun resume` will execute that unrecorded step again.
 - **Sequential steps & storage growth:** Steps execute sequentially within a run (parallel wakes arrive in v1), and full model request bodies are stored per turn until v1 message deduplication and `zstd` compression land.
@@ -59,7 +59,7 @@ cargo install --path .
 
 ## Not in This Release
 
-Planned for later versions: parallel wakes, escrow budgets, breakpoints with edit-and-continue, trust labels, the domain-level egress proxy, OpenTelemetry export, a fresh agent wake on context pressure, and harness participants such as Claude Code.
+Planned for later versions: parallel wakes, escrow budgets, breakpoints with edit-and-continue, trust labels, OpenTelemetry export, a fresh agent wake on context pressure, and harness participants such as Claude Code.
 
 ## License & Trademark
 
