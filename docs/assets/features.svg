@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1000" viewBox="0 0 1280 1000" role="img" aria-labelledby="t d">
-<title id="t">Slaterun features</title>
+<title id="t">slaterun features</title>
 <desc id="d">Nine features: shared board orchestration, hard cost cap, exact replay, resume, fork and diff, audit, trace to test, context offloading, OS sandbox.</desc>
 <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0d1117"/><stop offset="1" stop-color="#161b22"/></linearGradient></defs>
 <rect width="1280" height="1000" fill="url(#bg)"/>
 <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
-<text x="56" y="92" font-size="52" font-weight="700" fill="#f0f6fc">Slaterun</text>
+<text x="56" y="92" font-size="52" font-weight="700" fill="#f0f6fc">slaterun</text>
 <text x="56" y="136" font-size="24" fill="#8b949e">Agent runtime with a built-in flight recorder</text>
 <rect x="56" y="170" width="370" height="236" rx="14" fill="#161b22" stroke="#30363d"/>
 <g transform="translate(84,194)"><rect width="40" height="40" rx="10" fill="#58a6ff" fill-opacity="0.15" stroke="#58a6ff" stroke-opacity="0.5"/><g fill="#58a6ff"><rect x="10" y="11" width="20" height="4" rx="2"/><rect x="10" y="18" width="14" height="4" rx="2"/><rect x="10" y="25" width="18" height="4" rx="2"/></g></g>

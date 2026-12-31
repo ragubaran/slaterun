@@ -15,7 +15,7 @@ case "$os" in
   Linux)  os_target="unknown-linux-gnu" ;;
   Darwin) os_target="apple-darwin" ;;
   *)
-    echo "error: unsupported OS '$os' (Slaterun supports Linux and macOS; use WSL2 on Windows)" >&2
+    echo "error: unsupported OS '$os' (slaterun supports Linux and macOS; use WSL2 on Windows)" >&2
     exit 1
     ;;
 esac
@@ -50,16 +50,18 @@ curl -fsSL "${base_url}/${archive}" -o "${tmpdir}/${archive}"
 curl -fsSL "${base_url}/SHA256SUMS" -o "${tmpdir}/SHA256SUMS"
 
 expected="$(grep " ${archive}\$" "${tmpdir}/SHA256SUMS" | awk '{print $1}')"
-if [ -n "$expected" ]; then
-  if command -v sha256sum >/dev/null 2>&1; then
-    actual="$(sha256sum "${tmpdir}/${archive}" | awk '{print $1}')"
-  else
-    actual="$(shasum -a 256 "${tmpdir}/${archive}" | awk '{print $1}')"
-  fi
-  if [ "$expected" != "$actual" ]; then
-    echo "error: SHA256 mismatch for ${archive} (expected ${expected}, got ${actual})" >&2
-    exit 1
-  fi
+if [ -z "$expected" ]; then
+  echo "error: no checksum for ${archive} in SHA256SUMS" >&2
+  exit 1
+fi
+if command -v sha256sum >/dev/null 2>&1; then
+  actual="$(sha256sum "${tmpdir}/${archive}" | awk '{print $1}')"
+else
+  actual="$(shasum -a 256 "${tmpdir}/${archive}" | awk '{print $1}')"
+fi
+if [ "$expected" != "$actual" ]; then
+  echo "error: SHA256 mismatch for ${archive} (expected ${expected}, got ${actual})" >&2
+  exit 1
 fi
 
 tar -xzf "${tmpdir}/${archive}" -C "$tmpdir"

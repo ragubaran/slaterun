@@ -3,7 +3,7 @@
 _Status: updated 2026-12-15. v0 shipped 2026-10-29; resume, audit, fork, run diff, `slaterun test`, compaction by offloading and the OS sandbox shipped after it (see [Status and roadmap](#status-and-roadmap)). Market facts were checked 2026-10-12; star counts and prices drift. Research preprints cited here were checked at abstract level only._
 
 ## One line
-An open-source agent runtime in one binary where the log is the program. Agents coordinate on a shared board instead of chains or graphs. Every board write is a hashed event, so watching, pausing, replaying, forking, budgeting, diffing and testing a run all work on one structure. You can extend it with functions, scripts and processors in any language. No SDK, no SaaS, no Docker.
+An open-source agent runtime in one binary where the log is the program. Agents coordinate on a shared board instead of chains or graphs. Every board write is a hashed event, so watching, replaying, forking, budgeting, diffing and testing a run all work on one structure (pausing is planned). You can extend it with functions and scripts in any language (processors are planned). No SDK, no SaaS, no Docker.
 
 ## Problem
 Agent frameworks are good at running agents and bad at explaining them. Monitoring is bolted on afterwards:
@@ -27,7 +27,7 @@ Two decisions, one structure.
 1. **Orchestration is a blackboard, not a chain or a graph.** Agents never call each other. They watch a shared board, wake when an entry matches their trigger, and post typed entries back. Nobody draws the flow; it follows from what is on the board.
 2. **The board is a projection of an append-only, content-addressed event log.** Every board write, LLM call, tool call, MCP message, approval and budget decision is an event. Its ID is the BLAKE3 hash of its payload plus its parent IDs.
 
-Orchestration state and trace are the same data, so monitoring needs no separate system:
+Orchestration state and trace are the same data, so monitoring needs no separate system (the table is the design; [Scope](#scope) says what is built):
 
 | Feature | Operation on the log |
 |---|---|
@@ -69,10 +69,14 @@ agents:
     reads: [question, finding]
     writes: [answer]
 
+models:                            # USD per 1M tokens; required when budget.usd is set
+  anthropic/claude-sonnet: { input: 2.00, output: 10.00 }
+  openai/gpt-4o-mini: { input: 0.15, output: 0.60 }
+
 run:
   post: { question: { text: "Which OSS agent runtimes ship a local trace UI?" } }
   until: answer
-  budget: { usd: 2.00, steps: 60, on_breach: stop }
+  budget: { usd: 2.00, steps: 60 }
 ```
 
 How a run works:
@@ -95,6 +99,8 @@ Alternatives considered:
 - **Code-as-orchestration (recursive LMs):** breakpoints inside generated code are hard.
 
 ## Extensions: functions, scripts and processors
+_Built: functions and scripts. Planned, described here as designed: processors, trust labels, `sensitive` tools, the tool result cache, `--rerun-scripts`, Lua and WASM._
+
 Users extend the runtime with their own code at three points. All three share one contract (JSON over stdin/stdout, in any language), one sandbox, and one rule: every call and every edit is an event in the log.
 
 | Extension | Who calls it | Use it for |
@@ -140,7 +146,7 @@ agents:
     writes: [issue, approved]
     timeout: 10s
 
-processors:
+processors:                        # planned, not built
   - at: before_llm                 # every model request
     run: builtin:redact_pii
   - at: after_tool
@@ -172,6 +178,8 @@ processors:
 Prior art: Mastra input/output processors and LangChain 1.0 agent middleware. Both run in-process, in their own language. Here every edit becomes an event in the log.
 
 ## Trace structure
+_Design. Built: a single-parent hash-chained log, the effect log, offline replay, run diff and exact-repeat loop detection. Planned: multiple parents, blob dedup, trust labels, lineage, ping-pong and quiet-round detection, critical path, OTel export._
+
 - **Event:** `{kind, payload, parents[], agent, cost, labels}`. ID = BLAKE3(canonical payload ‖ parent IDs). Reported cost is about 48 µs and 512 B per event.
 - **Storage:** one SQLite table, plus blobs deduplicated by hash.
 - **Effect log:** every nondeterministic input (LLM response, tool or MCP result, clock, random) is recorded and keyed by a hash of the request. Replay serves from it and makes zero outbound calls. Tools with side effects are never re-run during replay. They only run again after a fork goes live, and the UI says so.
@@ -186,6 +194,8 @@ Prior art: Mastra input/output processors and LangChain 1.0 agent middleware. Bo
 - **Skipped:** vector clocks (single process) and tail sampling (local keeps everything; sampling applies only to OTel export).
 
 ## Caching
+
+_Design. Built: the effect log, stable prompt order, `prompt_cache_key` and compaction by offloading. Planned: the tool result cache, single-flight, `cache: exact`, parallel-wake holding, budget `downgrade` and message-level dedup._
 
 Repeated requests are handled at four layers. Each needs its own rule, because a repeat means something different in a replay than in a live run.
 
@@ -234,16 +244,16 @@ Each one was checked against the frameworks and tools under Landscape.
 2. **Embedded trace UI, zero services.** `slaterun ui` serves a live viewer from the binary. Nearest rivals: Mastra Studio, ADK web and MAF DevUI, which all need a Node or Python runtime. docker-agent has no viewer.
 3. **Counterfactual replay.** Replay exactly to event N, then continue live with a changed prompt, model, tool or tool result. Shipped as `slaterun fork <run> --at <seq> <file>` (and `slaterun resume` for the end of a run); editing a tool result mid-run is not built yet. docker-agent and Rig cassettes replay for tests only. LangGraph replay re-calls the model. Laminar is closest but needs an SDK and ClickHouse.
 4. **Conditional breakpoints with edit-and-continue.** Break on agent, entry kind, tool, argument pattern, cost or step. Inspect or edit the pending event, then resume. Not built yet.
-5. **Hierarchical budgets as escrow.** Dollars, tokens, wall time and steps. A run's budget funds the first entry, and an agent that picks up an entry draws from it. Entries it writes can carry a slice. Breach policy: `warn`, `downgrade` (cheaper model) or `stop`, checked before the call. Cached input tokens are priced separately, so the budget matches the bill. LangSmith Gateway blocks at org and key scope. Claude Agent SDK caps one query. Neither follows the work.
+5. **Hierarchical budgets as escrow.** Dollars, tokens, wall time and steps. A run's budget funds the first entry, and an agent that picks up an entry draws from it. Entries it writes can carry a slice. Breach policy: `warn`, `downgrade` (cheaper model) or `stop`, checked before the call. Cached input tokens are priced separately, so the budget matches the bill. LangSmith Gateway blocks at org and key scope. Claude Agent SDK caps one query. Neither follows the work. Built so far: a per-run dollar and step cap with `stop`.
 6. **Native loop and stuck detection**, plus a static cycle check before the run.
 7. **Run diff** across all agents: per-event output, tokens, cost and latency. Shipped as `slaterun diff <old> <new> [--json]` and a viewer card.
 8. **Trace to test in one command.** `slaterun test add <run>` freezes a run as a fixture with assertions. `slaterun test` replays it offline in CI. Shipped, including `--tools-recorded` for model-upgrade checks and a clean-audit assertion.
 9. **Tamper-evident by construction.** The audit trail is the Merkle log, not a second store.
-10. **Lineage and trust labels.** Answer "where did this claim come from?", and block tool calls tainted by prompt injection. Span-tree tools can't do either.
-11. **Runs become training data.** Export recorded runs as SFT JSONL (OpenAI chat format with tool calls). A fork and its original, once judged by a user or a test, form a chosen/rejected pair for DPO. An optional export to Eval Protocol `EvaluationRow` JSONL (MIT) feeds open RL trainers such as TRL and Unsloth. Debugging a run and collecting data become the same act.
-12. **Recorded extensions in any language.** Functions, scripts and processors use JSON over stdin/stdout. Every edit they make is an event with a before and after, it can be replayed or re-run on a fork, and it can never remove a trust label. Mastra processors and LangChain middleware run in-process, in one language, and are not replayable.
+10. **Lineage and trust labels.** Answer "where did this claim come from?", and block tool calls tainted by prompt injection. Span-tree tools can't do either. Not built yet.
+11. **Runs become training data.** Export recorded runs as SFT JSONL (OpenAI chat format with tool calls). A fork and its original, once judged by a user or a test, form a chosen/rejected pair for DPO. An optional export to Eval Protocol `EvaluationRow` JSONL (MIT) feeds open RL trainers such as TRL and Unsloth. Debugging a run and collecting data become the same act. Not built yet.
+12. **Recorded extensions in any language.** Functions, scripts and processors use JSON over stdin/stdout. Every edit they make is an event with a before and after, it can be replayed or re-run on a fork, and it can never remove a trust label (processors and trust labels are not built yet). Mastra processors and LangChain middleware run in-process, in one language, and are not replayable.
 
-Everything exports as OTel GenAI spans (version pinned) for teams already on Langfuse or Phoenix. An agent waking maps to `invoke_agent`, a tool call to `execute_tool`, and a board write to a custom span whose parent is the entry that triggered it.
+OTel export is planned, not built: GenAI spans (version pinned) for teams already on Langfuse or Phoenix. An agent waking would map to `invoke_agent`, a tool call to `execute_tool`, and a board write to a custom span whose parent is the entry that triggered it.
 
 ## No Docker
 Docker Desktop is proprietary and paid for organisations with 250+ staff or $10M+ revenue. Docker Engine runs natively only on Linux. slaterun depends on neither; every replacement is OSI-licensed.
@@ -319,7 +329,7 @@ The real extra cost of Rust is the UI. The plan is axum serving Server-Sent Even
 | PydanticAI | Py, 21k | OTel, Logfire, evals, durable execution | Typed outputs | Pushes Logfire |
 | Google ADK | Py+, 22k | `adk web` waterfall, `adk eval`, sessions to eval set | Trace-to-test | Gemini/GCP pull |
 | Strands | Py/TS, 9k | OTel GenAI spans, evals | Token budgets, steering | AWS pull |
-| Rig | Rust, 9k | GenAI semconv, effect-log cassettes | Serializable run state, WASM | No multi-agent; breaking changes |
+| Rig | Rust, 9k | GenAI semconv, effect-log cassettes | Serializable run state, WASM | No shared board; breaking changes |
 | goose | Rust, 55k | OTLP via env | LF-governed end-user agent | An app, not a builder |
 | Jido | Elixir | `:telemetry` | OTP-supervised agents | Small ecosystem, no binary |
 
@@ -398,7 +408,7 @@ Exit test: the v0 use cases run end to end, and a single-agent baseline comparis
 10. Multi-parent events, message-level dedup and zstd.
 11. Processors, with built-in `redact_pii` and `json_validate`.
 
-**v2:** shipped so far: run diff, `slaterun test` with `--tools-recorded` (model-upgrade tests with tool results served from the log) and a clean-audit assertion, and the OS sandbox. Planned: breakpoints with edit-and-continue, trust labels, egress proxy, budget `downgrade`, OTel export, critical path.
+**v2:** shipped so far: run diff, `slaterun test` with `--tools-recorded` (model-upgrade tests with tool results served from the log) and a clean-audit assertion, and the OS sandbox. The per-domain egress proxy (`sandbox.net: proxy`) has shipped too. Planned: breakpoints with edit-and-continue, trust labels, budget `downgrade`, OTel export, critical path.
 
 **Release.** CI (clippy, tests on Linux and macOS, release build, `cargo deny`) runs on pull requests. A `v*` tag builds Linux and macOS tarballs for x86_64 and arm64 with `SHA256SUMS`, and `scripts/install.sh` installs them. Nothing is tagged or on crates.io yet; the alpha notes (v0.1.0-alpha.1) are in `RELEASE_NOTES.md`.
 
