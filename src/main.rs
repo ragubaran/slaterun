@@ -256,6 +256,9 @@ async fn real_main(cli: Cli) -> Result<ExitCode> {
                     println!("  {line}");
                 }
             }
+            if !report.warnings.is_empty() {
+                println!("warnings\n  {}", report.warnings.join("\n  "));
+            }
             println!("completion\n  {}", report.completion.as_deref().unwrap_or("ok"));
             println!("{}", report.summary);
             Ok(if report.clean() { ExitCode::SUCCESS } else { ExitCode::FAILURE })

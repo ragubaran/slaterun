@@ -11,12 +11,16 @@ use std::future::Future;
 pub struct Recorded {
     by_key: HashMap<String, VecDeque<(Option<String>, Value)>>,
     left: usize,
+    wall_check: Option<u64>,
 }
 
 impl Recorded {
     pub fn from_events(events: &[Event]) -> Self {
         let mut rec = Recorded::default();
         for e in events {
+            if let Some(check) = e.payload.get("wall_check").and_then(Value::as_u64) {
+                rec.wall_check = Some(check);
+            }
             let key = e.payload.get("effect_key").and_then(Value::as_str);
             if let (Some(key), Some(result)) = (key, e.payload.get("result")) {
                 rec.by_key.entry(key.to_string()).or_default().push_back((e.agent.clone(), result.clone()));
@@ -24,6 +28,11 @@ impl Recorded {
             }
         }
         rec
+    }
+
+    /// The budget check at which the recorded run passed `budget.wall`.
+    pub fn wall_check(&self) -> Option<u64> {
+        self.wall_check
     }
 
     fn pop(&mut self, kind: &str, key: &str, agent: Option<&str>) -> Result<Value> {

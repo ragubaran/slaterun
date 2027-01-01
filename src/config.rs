@@ -302,6 +302,21 @@ pub struct BudgetCfg {
     pub usd: Option<f64>,
     #[serde(default)]
     pub steps: Option<u32>,
+    #[serde(default)]
+    pub tokens: Option<u64>,
+    /// Seconds of live run time.
+    #[serde(default)]
+    pub wall: Option<u64>,
+    #[serde(default)]
+    pub on_breach: OnBreach,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OnBreach {
+    #[default]
+    Stop,
+    Warn,
 }
 
 /// Loads a config file; relative paths in it resolve against its directory.

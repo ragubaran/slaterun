@@ -1,4 +1,4 @@
-use crate::agent::{Ctx, StepEnd, model_step, script_step};
+use crate::agent::{Ctx, StepEnd, log_budget_warnings, model_step, script_step};
 use crate::board::Board;
 use crate::budget::Budget;
 use crate::config::{self, Config, Toolset};
@@ -92,6 +92,10 @@ async fn drive(cfg: &Config, log: &Log, run_id: &str, mode: Mode) -> Result<Stri
     log.append(run_id, "run.start", None, json!({}))?;
     let providers = Providers::new(cfg);
     let client = reqwest::Client::builder().timeout(Duration::from_secs(600)).build()?;
+    let replayed_wall = match &mode {
+        Mode::Replay(recorded) => Some(recorded.wall_check()),
+        _ => None,
+    };
     let mut effects = Effects::new(mode);
     let mut mcp = Mcp::default();
     let mut agent_tools: BTreeMap<String, AgentTools> = BTreeMap::new();
@@ -127,6 +131,9 @@ async fn drive(cfg: &Config, log: &Log, run_id: &str, mode: Mode) -> Result<Stri
         loops: LoopDetector::default(),
         board: Board::default(),
     };
+    if let Some(at) = replayed_wall {
+        ctx.budget.replay_wall(at);
+    }
     for (kind, data) in &cfg.run.post {
         let entry = ctx.board.push(kind, data.clone(), "run");
         log.append(run_id, "board.write", None, json!(entry))?;
@@ -148,9 +155,10 @@ async fn drive(cfg: &Config, log: &Log, run_id: &str, mode: Mode) -> Result<Stri
         }
         let Some((name, idx)) = queue.pop_front() else { return Ok("quiet".into()) };
         if let Err(why) = ctx.budget.step() {
-            log.append(run_id, "run.stop", None, json!({"reason": why}))?;
+            stop(log, run_id, why, ctx.budget.wall_hit())?;
             return Ok("budget".into());
         }
+        log_budget_warnings(&mut ctx, &name)?;
         let trigger = ctx.board.entries[idx].clone();
         log.append(run_id, "wake", Some(name.as_str()), json!({"entry": trigger.n}))?;
         let agent = &cfg.agents[&name];
@@ -163,9 +171,18 @@ async fn drive(cfg: &Config, log: &Log, run_id: &str, mode: Mode) -> Result<Stri
             StepEnd::Budget(why) => ("budget", why),
             StepEnd::Loop(why) => ("loop", why),
         };
-        log.append(run_id, "run.stop", None, json!({"reason": why}))?;
+        stop(log, run_id, why, ctx.budget.wall_hit())?;
         return Ok(status.into());
     }
+}
+
+fn stop(log: &Log, run_id: &str, why: String, wall_check: Option<u64>) -> Result<()> {
+    let mut payload = json!({"reason": why});
+    if let Some(check) = wall_check {
+        payload["wall_check"] = check.into();
+    }
+    log.append(run_id, "run.stop", None, payload)?;
+    Ok(())
 }
 
 #[cfg(test)]

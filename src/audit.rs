@@ -12,6 +12,8 @@ pub struct Report {
     pub repeated: Vec<String>,
     pub failures: Vec<String>,
     pub completion: Option<String>,
+    /// Budget limits passed under `on_breach: warn`; informational.
+    pub warnings: Vec<String>,
     pub summary: String,
 }
 
@@ -113,6 +115,7 @@ pub fn audit(cfg: &Config, events: &[Event], resume_at: Option<usize>) -> Report
                     r.failures.push(format!("seq {}: script.error by {}: {}", e.seq, agent(e), short(&p(e, "output"))));
                 }
             }
+            "budget.warn" => r.warnings.push(format!("seq {}: {}: {}", e.seq, p(e, "dim"), p(e, "why"))),
             "step.max_turns" => {
                 max_turns += 1;
                 r.failures.push(format!("seq {}: step.max_turns: {} stopped after {} turns", e.seq, agent(e), e.payload["max_turns"]));
