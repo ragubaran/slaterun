@@ -32,6 +32,9 @@ enum Cmd {
         /// Start even if a `shell` tool could rewrite the run log (Linux only)
         #[arg(long)]
         allow_exposed_log: bool,
+        /// Exit 1 unless the run ends `done`; by default a run that goes `quiet` also succeeds
+        #[arg(long)]
+        require_done: bool,
     },
     /// Replay a recorded run without calling anything outside
     Replay { run_id: String },
@@ -42,6 +45,9 @@ enum Cmd {
         /// Start even if a `shell` tool could rewrite the run log (Linux only)
         #[arg(long)]
         allow_exposed_log: bool,
+        /// Exit 1 unless the run ends `done`; by default a run that goes `quiet` also succeeds
+        #[arg(long)]
+        require_done: bool,
     },
     /// Branch a recorded run at event sequence `--at <seq>` and continue live
     Fork {
@@ -52,6 +58,9 @@ enum Cmd {
         /// Start even if a `shell` tool could rewrite the run log (Linux only)
         #[arg(long)]
         allow_exposed_log: bool,
+        /// Exit 1 unless the run ends `done`; by default a run that goes `quiet` also succeeds
+        #[arg(long)]
+        require_done: bool,
     },
     /// Compare two runs: shared hash prefix, board/effect changes, tokens, cost and duration
     Diff {
@@ -105,6 +114,10 @@ enum TestCmd {
         #[arg(long)]
         allow_unverified: bool,
     },
+}
+
+fn run_exit(status: &str, require_done: bool) -> ExitCode {
+    if status == "done" || (status == "quiet" && !require_done) { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
 #[tokio::main]
@@ -175,7 +188,7 @@ async fn real_main(cli: Cli) -> Result<ExitCode> {
             println!("sandbox: fs={}, net={}", cfg.sandbox.fs, cfg.sandbox.net);
             Ok(ExitCode::SUCCESS)
         }
-        Cmd::Run { file, tools_recorded, allow_exposed_log } => {
+        Cmd::Run { file, tools_recorded, allow_exposed_log, require_done } => {
             let (cfg, text) = config::load(&file)?;
             before_run(&cfg, allow_exposed_log)?;
             let log = Log::open(&db)?;
@@ -185,28 +198,25 @@ async fn real_main(cli: Cli) -> Result<ExitCode> {
             };
             anchor(state.as_deref(), &out);
             println!("run {}: {}", out.run_id, out.status);
-            let ok = matches!(out.status.as_str(), "done" | "quiet");
-            Ok(if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+            Ok(run_exit(&out.status, require_done))
         }
-        Cmd::Resume { run_id, file, allow_exposed_log } => {
+        Cmd::Resume { run_id, file, allow_exposed_log, require_done } => {
             let (cfg, text) = config::load(&file)?;
             before_run(&cfg, allow_exposed_log)?;
             let log = Log::open(&db)?;
             let out = scheduler::resume(&log, &run_id, &cfg, &text).await?;
             anchor(state.as_deref(), &out);
             println!("run {}: {} (resumed from {run_id})", out.run_id, out.status);
-            let ok = matches!(out.status.as_str(), "done" | "quiet");
-            Ok(if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+            Ok(run_exit(&out.status, require_done))
         }
-        Cmd::Fork { run_id, at, file, allow_exposed_log } => {
+        Cmd::Fork { run_id, at, file, allow_exposed_log, require_done } => {
             let (cfg, text) = config::load(&file)?;
             before_run(&cfg, allow_exposed_log)?;
             let log = Log::open(&db)?;
             let out = scheduler::fork(&log, &run_id, at, &cfg, &text).await?;
             anchor(state.as_deref(), &out);
             println!("run {}: {} (forked from {run_id}@#{at})", out.run_id, out.status);
-            let ok = matches!(out.status.as_str(), "done" | "quiet");
-            Ok(if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+            Ok(run_exit(&out.status, require_done))
         }
         Cmd::Diff { old_run_id, new_run_id, json } => {
             let report = diff::diff_runs(&Log::open(&db)?, &old_run_id, &new_run_id)?;

@@ -152,3 +152,11 @@ async fn rejects_requests_addressed_to_a_foreign_host() {
         assert_eq!(status(bad).await, StatusCode::FORBIDDEN, "{bad}");
     }
 }
+
+#[test]
+fn the_viewer_page_loads_nothing_from_other_hosts() {
+    let page = include_str!("../ui/index.html");
+    for external in ["<link href=\"http", "href=\"https://fonts", "src=\"http", "@import", "url(http"] {
+        assert!(!page.contains(external), "external resource: {external}");
+    }
+}

@@ -1,0 +1,35 @@
+# Review a branch with weave (https://github.com/ragubaran/weave-graph); a script decides whether it may pass.
+# Copy this file and checks/blast_radius.py into your repository and commit your change first:
+# the gate compares commits with `main`, not unsaved work.
+#   weave init --mode single && weave index
+#   export ANTHROPIC_API_KEY=...
+#   slaterun run --require-done safe-change.yaml      # exit 1 unless the gate approves
+
+models:                                    # USD per 1M tokens; keep these in line with your provider's prices
+  anthropic/claude-sonnet-5-5: { input: 2.00, output: 10.00, cached_input: 0.20 }
+
+board:
+  task:     { text: string }
+  plan:     { text: string }
+  approved: { impacted: number, limit: number }
+  blocked:  { impacted: number, limit: number }
+
+agents:
+  planner:
+    model: anthropic/claude-sonnet-5-5
+    instruction: Call weave_impact_radius on each symbol you discuss. Then post one review plan that names the dependents.
+    on: task
+    reads: [task]
+    writes: [plan]
+    toolsets:
+      - { type: mcp, command: weave, args: [serve, --mcp], approve: auto }
+  gate:                                    # plain code: it runs weave itself, so the model cannot skip the check
+    run: [python3, checks/blast_radius.py, weave, "25"]   # 25 = most symbols a change may affect
+    on: plan
+    reads: [plan]
+    writes: [approved, blocked]
+
+run:
+  post: { task: { text: "Review the change on this branch" } }
+  until: approved
+  budget: { usd: 1.00, steps: 10 }
