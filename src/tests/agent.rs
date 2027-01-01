@@ -157,7 +157,7 @@ run:
     assert!(log.events(&run_id, 0).unwrap().iter().any(|e| e.kind == "step.max_turns"));
 
     // 3. Budget exhaustion returns `StepEnd::Budget`.
-    ctx.budget = Budget::new(&crate::config::BudgetCfg { usd: Some(0.0), steps: None });
+    ctx.budget = Budget::new(&crate::config::BudgetCfg { usd: Some(0.0), steps: None , ..Default::default() });
     let end = model_step(&mut ctx, "model_ag", &cfg.agents["model_ag"], &tools, &trigger).await.unwrap();
     assert!(matches!(end, StepEnd::Budget(_)));
     ctx.budget = Budget::new(&cfg.run.budget);

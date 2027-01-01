@@ -362,11 +362,11 @@ const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 
 const KINDS = ["run.start", "board.write", "board.reject", "wake", "mcp.list", "model.call",
-               "tool.call", "script.run", "cost", "script.error", "step.max_turns", "run.stop", "run.end"];
+               "tool.call", "script.run", "cost", "script.error", "step.max_turns", "budget.warn", "run.stop", "run.end"];
 const KIND_COLOR = {
   "run.start": "--muted", "board.write": "--accent", "board.reject": "--warn", "wake": "--violet",
   "mcp.list": "--sky", "model.call": "--info", "tool.call": "--sky", "script.run": "--sky",
-  "cost": "--pink", "script.error": "--bad", "step.max_turns": "--bad", "run.stop": "--warn",
+  "cost": "--pink", "script.error": "--bad", "step.max_turns": "--bad", "budget.warn": "--warn", "run.stop": "--warn",
 };
 
 function statusColor(status) {

@@ -217,3 +217,73 @@ async fn resume_with_a_changed_instruction_diverges_before_going_live() {
     let end = fx.log.events(&out.run_id, 0).unwrap().pop().unwrap();
     assert!(end.payload["error"].as_str().unwrap().starts_with("replay diverged"), "{}", end.payload);
 }
+
+/// `RESEARCH` with a budget, plus a price so that `usd` limits are usable.
+fn budgeted(budget: &str) -> String {
+    format!("{RESEARCH}  budget: {budget}\nmodels:\n  fake/m: {{ input: 1.0, output: 1.0 }}\n")
+}
+
+fn warned(log: &Log, run_id: &str) -> Vec<String> {
+    let events = log.events(run_id, 0).unwrap();
+    events.iter().filter(|e| e.kind == "budget.warn").map(|e| e.payload["dim"].as_str().unwrap().to_string()).collect()
+}
+
+#[tokio::test]
+async fn each_budget_dimension_stops_by_default_and_only_warns_once_with_warn() {
+    for (dim, limit) in [("usd", "usd: 0.000001"), ("tokens", "tokens: 50"), ("steps", "steps: 1")] {
+        let (fx, cfg, text) = fixture(&budgeted(&format!("{{ {limit} }}")), &research_responses());
+        let out = run(&cfg, &text, &fx.log, Mode::Live, None).await.unwrap();
+        assert_eq!(out.status, "budget", "{dim}");
+
+        let yaml = budgeted(&format!("{{ {limit}, on_breach: warn }}"));
+        let (fx, cfg, text) = fixture(&yaml, &research_responses());
+        let out = run(&cfg, &text, &fx.log, Mode::Live, None).await.unwrap();
+        assert_eq!(out.status, "done", "{dim}");
+        assert_eq!(warned(&fx.log, &out.run_id), [dim], "{dim}");
+        assert!(replay(&fx.log, &out.run_id).await.unwrap().1, "{dim}: replay must be identical");
+        let report = slaterun::audit::audit_run(&fx.log, &out.run_id).unwrap();
+        assert!(report.warnings.iter().any(|w| w.contains(dim)), "{dim}: {report:?}");
+    }
+}
+
+#[tokio::test]
+async fn wall_budget_stops_or_warns_and_replays_identically_without_the_clock() {
+    let yaml = r#"
+providers:
+  fake: { kind: script, responses: responses.jsonl }
+board:
+  question: { text: string }
+  finding: { claim: string, source: string }
+  answer: { text: string }
+agents:
+  slow:
+    run: [sh, -c, "sleep 1.1; echo '{\"kind\":\"finding\",\"data\":{\"claim\":\"c\",\"source\":\"s\"}}'"]
+    on: question
+    reads: [question]
+    writes: [finding]
+  writer:
+    model: fake/m
+    on: finding
+    reads: [finding]
+    writes: [answer]
+run:
+  post: { question: { text: "q" } }
+  until: answer
+"#;
+    let responses = vec![call("c1", "post", json!({"kind": "answer", "data": {"text": "a"}})), say("done")];
+    for (on_breach, status, warnings) in [("stop", "budget", 0), ("warn", "done", 1)] {
+        let yaml = format!("{yaml}  budget: {{ wall: 1, on_breach: {on_breach} }}\n");
+        let (fx, cfg, text) = fixture(&yaml, &responses);
+        let out = run(&cfg, &text, &fx.log, Mode::Live, None).await.unwrap();
+        assert_eq!(out.status, status);
+        assert_eq!(warned(&fx.log, &out.run_id).len(), warnings);
+        assert!(replay(&fx.log, &out.run_id).await.unwrap().1, "{on_breach}: replay must be identical");
+    }
+}
+
+#[test]
+fn unknown_on_breach_value_is_rejected() {
+    let yaml = budgeted("{ usd: 1.0, on_breach: explode }");
+    let err = config::parse(&yaml, std::path::Path::new(".")).unwrap_err();
+    assert!(format!("{err:#}").contains("explode"), "{err:#}");
+}

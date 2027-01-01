@@ -116,6 +116,13 @@ pub fn read_entry(board: &Board, agent: &AgentCfg, trigger: &Entry, args: &Value
     (format!("[#{} {} by {}] {}", entry.n, entry.kind, entry.by, canonical(&entry.data)), false)
 }
 
+pub fn log_budget_warnings(ctx: &mut Ctx<'_>, agent: &str) -> Result<()> {
+    for warning in ctx.budget.take_warnings() {
+        ctx.log.append(ctx.run_id, "budget.warn", Some(agent), warning)?;
+    }
+    Ok(())
+}
+
 /// Validates and writes one entry; a rejection is recorded and returned as an error result.
 /// Appends one `net.request` event per entry of `net_events` (a recorded `tool.call`/`script.run` result's
 /// `net_events` array, or `Value::Null` if there weren't any). These are informational, outside the effect
@@ -171,6 +178,7 @@ pub async fn model_step(
         if let Err(why) = ctx.budget.reserve(price, canonical(&body).len(), agent.max_tokens) {
             return Ok(StepEnd::Budget(why));
         }
+        log_budget_warnings(ctx, name)?;
         let request = json!({"url": url, "body": body});
         let (u, b) = (&url, &body);
         let (key, raw) =
@@ -179,8 +187,7 @@ pub async fn model_step(
         // A billed call with no readable usage is charged its reserved worst case, so it cannot slip under the cap.
         let cost = match (&parsed, price) {
             (Ok(r), _) if !raw["usage"].is_null() => ctx.budget.settle(price, &r.usage),
-            (_, Some(p)) => ctx.budget.charge_worst(p, canonical(&body).len(), agent.max_tokens),
-            _ => 0.0,
+            _ => ctx.budget.charge_worst(price, canonical(&body).len(), agent.max_tokens),
         };
         log.append(run_id, "cost", Some(name), json!({"usd": cost, "total": ctx.budget.spent()}))?;
         let reply = parsed?;

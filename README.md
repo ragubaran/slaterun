@@ -55,7 +55,7 @@ slaterun verify <run-id>                       # recompute the hash chain, compa
 - **Agent.** A board participant: a *model agent* (`model:`) calling an LLM, or a *script participant* (`run:`) running a local command. Each wakes on a trigger (`on: kind` or `on: {kind, min}`) and declares what it reads and writes.
 - **Effect.** Any nondeterministic step — a model call, tool call, script run or MCP listing. `effects.rs` is the only place that decides whether it actually runs (live) or replays a recorded result.
 - **Log.** Every step appends a hash-chained event to a SQLite file. `log.rs` is the only writer of state. `slaterun replay <run-id>` re-runs a recorded run with zero outside calls and checks the resulting head ID matches. By default the file lives under `~/.local/state/slaterun/` (one per working directory), outside anything an agent's sandbox can write; `--db` overrides. When a run ends, its head hash is also appended to `anchors` in that directory, and `slaterun verify <run-id>` recomputes the chain and compares the head with that copy.
-- **Guards.** A budget (`run.budget.usd` / `.steps`) and loop detection (repeated identical effects) stop a run before it burns money or spins forever.
+- **Guards.** A budget (`run.budget.usd` / `.tokens` / `.wall` seconds / `.steps`; `on_breach: stop` by default, or `warn` to log `budget.warn` once per limit and go on) and loop detection (repeated identical effects) stop a run before it burns money or spins forever.
 
 Module map, runtime model and storage layout: [docs/architecture.md](docs/architecture.md). Product context: [docs/product.md](docs/product.md).
 

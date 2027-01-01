@@ -76,7 +76,7 @@ models:                            # USD per 1M tokens; required when budget.usd
 run:
   post: { question: { text: "Which OSS agent runtimes ship a local trace UI?" } }
   until: answer
-  budget: { usd: 2.00, steps: 60 }
+  budget: { usd: 2.00, steps: 60, on_breach: stop }
 ```
 
 How a run works:
@@ -244,7 +244,7 @@ Each one was checked against the frameworks and tools under Landscape.
 2. **Embedded trace UI, zero services.** `slaterun ui` serves a live viewer from the binary. Nearest rivals: Mastra Studio, ADK web and MAF DevUI, which all need a Node or Python runtime. docker-agent has no viewer.
 3. **Counterfactual replay.** Replay exactly to event N, then continue live with a changed prompt, model, tool or tool result. Shipped as `slaterun fork <run> --at <seq> <file>` (and `slaterun resume` for the end of a run); editing a tool result mid-run is not built yet. docker-agent and Rig cassettes replay for tests only. LangGraph replay re-calls the model. Laminar is closest but needs an SDK and ClickHouse.
 4. **Conditional breakpoints with edit-and-continue.** Break on agent, entry kind, tool, argument pattern, cost or step. Inspect or edit the pending event, then resume. Not built yet.
-5. **Hierarchical budgets as escrow.** Dollars, tokens, wall time and steps. A run's budget funds the first entry, and an agent that picks up an entry draws from it. Entries it writes can carry a slice. Breach policy: `warn`, `downgrade` (cheaper model) or `stop`, checked before the call. Cached input tokens are priced separately, so the budget matches the bill. LangSmith Gateway blocks at org and key scope. Claude Agent SDK caps one query. Neither follows the work. Built so far: a per-run dollar and step cap with `stop`.
+5. **Hierarchical budgets as escrow.** Dollars, tokens, wall time and steps. A run's budget funds the first entry, and an agent that picks up an entry draws from it. Entries it writes can carry a slice. Breach policy: `warn`, `downgrade` (cheaper model) or `stop`, checked before the call. Cached input tokens are priced separately, so the budget matches the bill. LangSmith Gateway blocks at org and key scope. Claude Agent SDK caps one query. Neither follows the work. Built so far: per-run dollar, token, wall-time and step caps with `warn` or `stop`.
 6. **Native loop and stuck detection**, plus a static cycle check before the run.
 7. **Run diff** across all agents: per-event output, tokens, cost and latency. Shipped as `slaterun diff <old> <new> [--json]` and a viewer card.
 8. **Trace to test in one command.** `slaterun test add <run>` freezes a run as a fixture with assertions. `slaterun test` replays it offline in CI. Shipped, including `--tools-recorded` for model-upgrade checks and a clean-audit assertion.
@@ -390,7 +390,7 @@ Status as of 2026-12-15. Items marked **shipped** are on `main`; the rest are pl
 4. Event log (BLAKE3, single parent) and effect log in SQLite.
 5. Exact replay.
 6. `slaterun ui`: a single-file live viewer, including who woke whom, run status, spend/step meters against budget, and per-event-kind filtering.
-7. A dollar cap per run with `stop`, and exact-repeat loop detection.
+7. A dollar cap per run with `stop`, and exact-repeat loop detection. Token and wall-time caps and `on_breach: warn` followed.
 8. Functions and scripts via external command (stdin/stdout JSON).
 
 Exit test: the v0 use cases run end to end, and a single-agent baseline comparison is measured (`tests/benchmarks_and_live.rs`).
