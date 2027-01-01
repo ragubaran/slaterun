@@ -19,6 +19,9 @@
 # 1. Install (macOS & Linux), or build from source with: cargo install --path .
 curl -fsSL https://raw.githubusercontent.com/ragubaran/slaterun/main/scripts/install.sh | sh
 
+#    Once a release exists, verify a downloaded archive came from this repo's CI:
+#    gh attestation verify slaterun-<version>-<target>.tar.gz --repo ragubaran/slaterun
+
 # 2. Check and run the example (`check` is free; `run` needs a model key)
 git clone https://github.com/ragubaran/slaterun && cd slaterun
 export ANTHROPIC_API_KEY=...
