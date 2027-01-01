@@ -386,3 +386,55 @@ fn protected_paths_are_absolute_and_resolve_symlinks_even_before_the_directory_e
     assert!(paths.iter().all(|p| p.is_absolute()));
     assert_eq!(protected_paths(Path::new("t.db"), None, &root).len(), 3);
 }
+
+/// Real syscalls through the other ABIs under the `net: deny` filter: 32-bit `socket` via `int 0x80` and x32
+/// `socket`. Both must get `EACCES` from seccomp. The 32-bit half is skipped when the kernel has no IA32 emulation.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn seccomp_refuses_real_32_bit_and_x32_syscalls_in_subprocess() {
+    /// `int 0x80`, the i386 entry point. `rbx` carries the first argument but LLVM reserves it, hence the swaps.
+    unsafe fn int80(nr: i64, a0: u64, a1: u64) -> i64 {
+        let ret: i64;
+        unsafe {
+            std::arch::asm!(
+                "xchg {a0}, rbx", "int 0x80", "xchg {a0}, rbx",
+                a0 = inout(reg) a0 => _,
+                inlateout("rax") nr => ret,
+                in("rcx") a1, in("rdx") 0u64,
+                lateout("r8") _, lateout("r9") _, lateout("r10") _, lateout("r11") _,
+            );
+        }
+        i64::from(ret as i32)
+    }
+    let child = |mode: &str| {
+        std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "sandbox::tests::seccomp_refuses_real_32_bit_and_x32_syscalls_in_subprocess", "--nocapture"])
+            .env("SLATERUN_ABI_CHILD", mode)
+            .status()
+            .unwrap()
+    };
+
+    let (af_inet, stream) = (libc::AF_INET as u64, libc::SOCK_STREAM as u64);
+    match std::env::var("SLATERUN_ABI_CHILD").as_deref() {
+        // i386 getpid is 20. Without IA32 emulation the instruction kills the process or returns ENOSYS.
+        Ok("probe") => assert!(unsafe { int80(20, 0, 0) } > 0),
+        Ok(mode) => {
+            let root = std::ffi::CString::new("/").unwrap();
+            unsafe { linux::apply(&root, &[], SandboxFs::Off, SandboxNet::Deny, None) }.unwrap();
+            if mode == "ia32" {
+                // i386 socket is 359.
+                assert_eq!(unsafe { int80(359, af_inet, stream) }, -i64::from(libc::EACCES), "32-bit socket");
+            }
+            let rc = unsafe { libc::syscall(0x4000_0000 | libc::SYS_socket, libc::AF_INET, libc::SOCK_STREAM, 0) };
+            assert!(rc < 0 && io::Error::last_os_error().raw_os_error() == Some(libc::EACCES), "x32 socket");
+        }
+        Err(_) => {
+            let ia32 = child("probe").success();
+            if !ia32 {
+                eprintln!("no IA32 emulation: checking x32 only");
+            }
+            let status = child(if ia32 { "ia32" } else { "x32" });
+            assert!(status.success(), "sandbox child failed: {status}");
+        }
+    }
+}
