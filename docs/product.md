@@ -318,7 +318,7 @@ The real extra cost of Rust is the UI. The plan is axum serving Server-Sent Even
 
 | Project | Lang, stars | Monitoring built in | Unique | Gap we exploit |
 |---|---|---|---|---|
-| docker-agent | Go, 4.4k | OTel, `/cost`, SQLite sessions, `--record`/`--fake` cassettes, `sessions diff` (first divergence), `eval --baseline` | Agents as OCI artifacts | No viewer, no cost cap, `max_iterations` unlimited by default, Docker-centric |
+| docker-agent | Go, 4.4k | OTel, `/cost`, SQLite sessions, `--record`/`--fake` cassettes, `sessions diff` (first divergence), `eval --baseline` | Agents as OCI artifacts | No viewer; cost, token and time budgets are checked between turns, so a turn can overshoot (checked 2027-01-01); Docker-centric |
 | LangGraph + LangSmith | Py/JS, 43k | Checkpoint time travel, interrupts; tracing via LangSmith SaaS | Durable checkpointed graphs | Replay re-calls the LLM; closed observability |
 | CrewAI | Py, 60k | Tracing in paid AMP | Role-based crews + Flows | One hung agent stalls the crew |
 | OpenAI Agents SDK | Py/JS, 30k | Tracing on by default to OpenAI | Hand-offs, guardrails, voice | Traces go to OpenAI by default |

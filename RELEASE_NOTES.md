@@ -49,7 +49,7 @@ cargo install --path .
 - **Crash-window side effects on `resume`:** If the process is killed (`SIGKILL` / power loss) *after* an external tool executes a side effect but *before* SQLite commits the event, `slaterun resume` will execute that unrecorded step again.
 - **Sequential steps & storage growth:** Steps execute sequentially within a run (parallel wakes arrive in v1), and full model request bodies are stored per turn until v1 message deduplication and `zstd` compression land.
 - **User-supplied model prices:** The pessimistic `budget.usd` guarantee holds only when prices configured under `models:` match your provider's billing rates.
-- **Local UI authentication:** `slaterun ui` binds strictly to `127.0.0.1` with no authentication and loads Inter / JetBrains Mono from Google Fonts (no run data is sent externally; offline rendering falls back to system fonts).
+- **Local UI authentication:** `slaterun ui` binds strictly to `127.0.0.1` with no authentication. The page loads nothing from other hosts.
 - **Run log on Linux:** Landlock cannot deny a single file inside a writable directory, so a `shell` tool could modify a run log kept in the project or `/tmp`. The default log now lives under `~/.local/state/slaterun/`, and `run`, `resume` and `fork` refuse to start an agent with a `shell` tool when the log is somewhere its sandbox can write (`--allow-exposed-log` overrides). macOS denies it, and `write_file` refuses it on both.
 - **Sandbox reads are unrestricted:** the OS sandbox confines writes and network, not reads. Keep `net: deny` for agents that run model-chosen commands.
 - **`audit` is a heuristic:** a failed tool call counts as resolved by any later successful call of the same tool by the same agent, whatever its arguments.

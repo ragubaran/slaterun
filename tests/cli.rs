@@ -287,3 +287,57 @@ fn a_shell_tool_with_the_log_in_a_writable_directory_is_refused_on_linux() {
     assert!(allowed.status.success(), "{}", String::from_utf8_lossy(&allowed.stderr));
     assert!(String::from_utf8_lossy(&allowed.stderr).contains("warning: agent `solo` has a shell tool"));
 }
+
+#[test]
+fn require_done_fails_a_run_that_ends_quiet() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = write_solo_agent(dir.path(), "");
+    let done = serde_json::json!({"choices": [{"message": {"role": "assistant", "content": "done"}}]});
+    std::fs::write(dir.path().join("responses.jsonl"), format!("{done}\n")).unwrap();
+    let db = dir.path().join("t.db");
+    let run = |args: &[&str]| slaterun_in(dir.path()).arg("--db").arg(&db).args(args).arg(&cfg).output().unwrap();
+
+    let plain = run(&["run"]);
+    let id = run_id_of(&plain.stdout);
+    assert!(plain.status.success(), "{}", String::from_utf8_lossy(&plain.stderr));
+    for args in [vec!["run", "--require-done"], vec!["resume", "--require-done", &id], vec!["fork", "--require-done", "--at", "4", &id]] {
+        let out = run(&args);
+        let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(stdout.contains(": quiet"), "{args:?}: {stdout}{stderr}");
+        assert!(!out.status.success(), "{args:?}: {stdout}");
+    }
+
+    write_solo_agent(dir.path(), "");
+    let out = run(&["run", "--require-done"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+}
+
+/// The gate of `examples/safe-change.yaml`, with stub `weave` and `git` commands.
+#[cfg(unix)]
+#[test]
+fn the_blast_radius_gate_approves_blocks_and_refuses_stale_or_empty_input() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let stub = |name: &str, out: &str| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, format!("#!/bin/sh\necho '{out}'\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    stub("git", "abc");
+    let path = format!("{}:{}", dir.path().display(), std::env::var("PATH").unwrap());
+    let gate = |report: &str, limit: &str| {
+        stub("weave", report);
+        let script = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/checks/blast_radius.py");
+        let out = Command::new("python3").args([script, "weave", limit]).env("PATH", &path).output().unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr))
+    };
+    let fresh = r#"{"indexed_sha": "abc", "changed_files": ["a.py"], "impacted_count": 4}"#;
+    let (ok, out) = gate(fresh, "10");
+    assert!(ok && out.contains(r#""kind": "approved""#), "{out}");
+    let (ok, out) = gate(fresh, "2");
+    assert!(ok && out.contains(r#""kind": "blocked""#), "{out}");
+    let (ok, out) = gate(&fresh.replace("abc", "old"), "10");
+    assert!(!ok && out.contains("stale"), "{out}");
+    let (ok, out) = gate(&fresh.replace(r#""a.py""#, ""), "10");
+    assert!(!ok && out.contains("no changed files"), "{out}");
+}
